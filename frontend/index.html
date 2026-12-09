@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OSecureAudit — Аналіз та аудит технологій захисту інформації в ОС</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">OSecureAudit</div>
+        <div class="brand-subtitle">Аудит захищеності та порівняння механізмів безпеки ОС Linux і Windows</div>
+      </div>
+    </div>
+
+    <nav class="topnav" id="mainNav">
+      <button class="nav-btn active" data-tab="dashboard">Дашборд</button>
+      <button class="nav-btn" data-tab="scanner">Аудит ОС (Сканер)</button>
+      <button class="nav-btn" data-tab="compare">Порівняння Linux / Windows</button>
+      <button class="nav-btn" data-tab="access">Моделювання DAC / MAC</button>
+      <button class="nav-btn" data-tab="fim">Цілісність файлів (SHA-256)</button>
+      <button class="nav-btn" data-tab="auth">Користувачі та Журнал</button>
+    </nav>
+
+    <div class="user-pill" id="activeUserPill">
+      <span class="dot-online"></span>
+      <span id="currentUserLabel">admin (Рівень 3)</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 1. ДАШБОРД -->
+    <section class="tab-panel active" id="tab-dashboard">
+      <div class="page-head">
+        <div>
+          <h1>Аналітична панель стану захищеності ОС</h1>
+          <p>Зведений моніторинг параметрів безпеки ядра, цілісності системних конфігурацій та порівняльної оцінки ОС</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" id="quickLiveScanBtn">Запустити експрес-аудит Linux</button>
+          <button class="btn btn-outline" id="exportReportBtn">Експорт звіту (JSON)</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Індекс захищеності ОС (CIS Score)</div>
+          <div class="kpi-value" id="kpiScore">—</div>
+          <div class="kpi-meta" id="kpiTargetOs">Завантаження...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Результат перевірок конфігурації</div>
+          <div class="kpi-value" id="kpiChecksRatio">—</div>
+          <div class="kpi-meta" id="kpiRiskLevel">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Контроль цілісності FIM (SHA-256)</div>
+          <div class="kpi-value" id="kpiFimStatus">—</div>
+          <div class="kpi-meta" id="kpiFimFiles">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Баланс технологій Linux / Windows</div>
+          <div class="kpi-value" id="kpiCompareBalance">—</div>
+          <div class="kpi-meta">8 доменів інформаційної безпеки</div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header">
+            <h2>Порівняльний профіль механізмів захисту (Linux проти Windows)</h2>
+            <span class="badge badge-neutral">Шкала 0–10 балів</span>
+          </div>
+          <div id="dashboardDomainBars" class="domain-bars"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Останні події безпеки системи</h2>
+            <span class="badge badge-info">Журнал аудиту</span>
+          </div>
+          <div id="dashboardEventsList" class="event-list"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Історія виконаних сканувань операційних систем</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Цільова ОС / Профіль</th>
+                <th>Вузол (Hostname)</th>
+                <th>Успішно / Увага / Збої</th>
+                <th>Індекс безпеки</th>
+                <th>Рівень ризику</th>
+                <th>Час аудиту</th>
+              </tr>
+            </thead>
+            <tbody id="recentScansTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. СКАНЕР АУДИТУ ОС -->
+    <section class="tab-panel" id="tab-scanner">
+      <div class="page-head">
+        <div>
+          <h1>Модуль аудиту захищеності операційної системи</h1>
+          <p>Перевірка параметрів ядра (ASLR, sysctl), прав доступу DAC, підсистем MAC, політик автентифікації та шифрування</p>
+        </div>
+      </div>
+
+      <div class="card controls-bar">
+        <div class="control-group">
+          <label for="scanModeSelect">Режим та об'єкт інспектування:</label>
+          <select id="scanModeSelect" class="input-select">
+            <option value="linux_live">Живе сканування поточного хоста ОС Linux (реальний час)</option>
+            <option value="ubuntu_hardened">Ubuntu 24.04 LTS Server — захищений профіль CIS Level 2</option>
+            <option value="windows_enterprise">Microsoft Windows 11 Enterprise — корпоративний профіль (VBS/BitLocker)</option>
+            <option value="windows_unhardened">Microsoft Windows 11 — типова незахищена конфігурація (демо ризиків)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" id="runScanBtn">Виконати аудит безпеки</button>
+      </div>
+
+      <div class="scan-summary-banner" id="scanSummaryBanner">
+        <div class="score-circle" id="scanScoreCircle">0%</div>
+        <div class="scan-meta-info">
+          <h3 id="scanTargetTitle">Оберіть профіль та запустіть сканування</h3>
+          <p id="scanKernelSubtitle">—</p>
+          <div class="filter-pills" id="scanFilterPills">
+            <button class="pill active" data-filter="ALL">Усі перевірки (<span id="cntAll">0</span>)</button>
+            <button class="pill pill-pass" data-filter="PASS">PASS (<span id="cntPass">0</span>)</button>
+            <button class="pill pill-warn" data-filter="WARN">WARN (<span id="cntWarn">0</span>)</button>
+            <button class="pill pill-fail" data-filter="FAIL">FAIL (<span id="cntFail">0</span>)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Код</th>
+                <th>Підсистема ОС</th>
+                <th>Контрольний параметр безпеки</th>
+                <th>Критичність</th>
+                <th>Статус</th>
+                <th>Фактичне значення</th>
+                <th>Еталон / Рекомендація з усунення</th>
+              </tr>
+            </thead>
+            <tbody id="scanFindingsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ПОРІВНЯЛЬНИЙ АНАЛІЗ LINUX ТА WINDOWS -->
+    <section class="tab-panel" id="tab-compare">
+      <div class="page-head">
+        <div>
+          <h1>Порівняльний аналіз технологій захисту інформації: ОС Linux та Windows</h1>
+          <p>Багатокритеріальне оцінювання архітектурних механізмів захисту з урахуванням вагових коефіцієнтів сценарію експлуатації</p>
+        </div>
+      </div>
+
+      <div class="card controls-bar">
+        <div class="control-group">
+          <label for="compareScenarioSelect">Цільовий сценарій застосування ОС:</label>
+          <select id="compareScenarioSelect" class="input-select">
+            <option value="balanced">Універсальний збалансований профіль оцінювання</option>
+            <option value="server_cloud">Серверна та хмарна інфраструктура (Web / DB / Cloud)</option>
+            <option value="corp_workstation">Корпоративна робоча станція користувача (Enterprise Endpoint)</option>
+            <option value="critical_infra">Об'єкти критичної інформаційної інфраструктури (КІІ / ОВІ)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" id="recalcCompareBtn">Перерахувати інтегральну оцінку</button>
+      </div>
+
+      <div class="compare-hero">
+        <div class="os-score-box linux-box">
+          <div class="os-tag">Сімейство ОС GNU/Linux (Ubuntu / RHEL / Debian)</div>
+          <div class="os-big-score" id="compLinuxTotal">—</div>
+          <div class="os-sub">Інтегральний зважений бал (зі 100)</div>
+        </div>
+        <div class="os-score-box windows-box">
+          <div class="os-tag">ОС Microsoft Windows 11 / Windows Server</div>
+          <div class="os-big-score" id="compWindowsTotal">—</div>
+          <div class="os-sub">Інтегральний зважений бал (зі 100)</div>
+        </div>
+      </div>
+
+      <div class="recommendation-callout" id="compRecommendation">—</div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Детальна матриця порівняння підсистем захисту інформації</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Домен безпеки (Вага)</th>
+                <th>Реалізація в ОС Linux</th>
+                <th>Реалізація в ОС Windows</th>
+                <th>Оцінка Linux / Win</th>
+                <th>Ключова архітектурна відмінність</th>
+              </tr>
+            </thead>
+            <tbody id="compareMatrixBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. МОДЕЛЮВАННЯ ПОЛІТИК ДОСТУПУ DAC / MAC / RBAC -->
+    <section class="tab-panel" id="tab-access">
+      <div class="page-head">
+        <div>
+          <h1>Симулятор розмежування доступу ядра ОС (DAC + MAC + RBAC)</h1>
+          <p>Порівняльне трасування перевірки прав доступу в ядрі Linux (POSIX + SELinux MLS) та Windows NT (MIC + NTFS DACL)</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Готові демонстраційні сценарії політик безпеки</h2>
+        </div>
+        <div class="preset-buttons" id="accessPresetsBar"></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header">
+            <h2>Параметри суб'єкта, об'єкта та операції</h2>
+          </div>
+          <form id="accessSimForm" class="form-grid">
+            <div class="form-field">
+              <label>Користувач / Процес (Subject)</label>
+              <input type="text" id="simSubjectName" value="auditor" required />
+            </div>
+            <div class="form-field">
+              <label>Основна група / Роль (RBAC)</label>
+              <input type="text" id="simSubjectRole" value="sec_auditors" required />
+            </div>
+            <div class="form-field">
+              <label>Мандатний допуск (SELinux MLS)</label>
+              <select id="simSubjectClearance">
+                <option value="UNCLASSIFIED">UNCLASSIFIED (Нетаємно)</option>
+                <option value="CONFIDENTIAL">CONFIDENTIAL (ДСК)</option>
+                <option value="SECRET" selected>SECRET (Таємно)</option>
+                <option value="TOP_SECRET">TOP_SECRET (Цілком таємно)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Рівень цілісності токена (Windows MIC)</label>
+              <select id="simSubjectIntegrity">
+                <option value="LOW">LOW (Пісочниця / Браузер)</option>
+                <option value="MEDIUM">MEDIUM (Звичайний процес)</option>
+                <option value="HIGH" selected>HIGH (Підвищений UAC)</option>
+                <option value="SYSTEM">SYSTEM (Системна служба)</option>
+              </select>
+            </div>
+            <div class="form-field full-span">
+              <label>Шлях до захищеного об'єкта (файлу)</label>
+              <input type="text" id="simObjectPath" value="/etc/security/audit_policy.conf" required />
+            </div>
+            <div class="form-field">
+              <label>Власник і група об'єкта (POSIX)</label>
+              <div class="inline-pair">
+                <input type="text" id="simOwnerUser" value="root" placeholder="Власник" />
+                <input type="text" id="simOwnerGroup" value="sec_auditors" placeholder="Група" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label>Маска прав POSIX (вісімкова)</label>
+              <input type="text" id="simPosixMode" value="0640" />
+            </div>
+            <div class="form-field">
+              <label>Гриф секретності об'єкта (MLS)</label>
+              <select id="simObjectClass">
+                <option value="UNCLASSIFIED">UNCLASSIFIED</option>
+                <option value="CONFIDENTIAL">CONFIDENTIAL</option>
+                <option value="SECRET" selected>SECRET</option>
+                <option value="TOP_SECRET">TOP_SECRET</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Мітка цілісності об'єкта (MIC)</label>
+              <select id="simObjectIntegrity">
+                <option value="LOW">LOW</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="HIGH" selected>HIGH</option>
+                <option value="SYSTEM">SYSTEM</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Дозволені SID у NTFS DACL (через кому)</label>
+              <input type="text" id="simNtfsAllow" value="Administrators, sec_auditors" />
+            </div>
+            <div class="form-field">
+              <label>Заборонені SID у NTFS DACL (Explicit Deny)</label>
+              <input type="text" id="simNtfsDeny" value="Guests" />
+            </div>
+            <div class="form-field">
+              <label>Запитувана операція</label>
+              <select id="simOperation">
+                <option value="READ" selected>READ (Читання)</option>
+                <option value="WRITE">WRITE (Запис / Модифікація)</option>
+                <option value="EXECUTE">EXECUTE (Виконання)</option>
+              </select>
+            </div>
+            <div class="form-field checkbox-field">
+              <label>
+                <input type="checkbox" id="simSelinuxEnforcing" checked />
+                Режим SELinux Enforcing активний
+              </label>
+            </div>
+            <div class="form-field full-span">
+              <button type="submit" class="btn btn-primary full-width">Перевірити рішення ядер Linux та Windows</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Результат перевірки моніторами безпеки ОС</h2>
+          </div>
+          <div id="accessSimOutput" class="sim-results-stack">
+            <div class="decision-card" id="linuxDecisionCard">
+              <div class="decision-header">
+                <strong>Ядро ОС Linux (VFS POSIX DAC + LSM SELinux)</strong>
+                <span class="decision-badge" id="linuxDecisionBadge">—</span>
+              </div>
+              <ul class="trace-list" id="linuxTraceList"></ul>
+            </div>
+
+            <div class="decision-card" id="windowsDecisionCard">
+              <div class="decision-header">
+                <strong>Ядро Windows NT (Security Reference Monitor: MIC + NTFS DACL)</strong>
+                <span class="decision-badge" id="windowsDecisionBadge">—</span>
+              </div>
+              <ul class="trace-list" id="windowsTraceList"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. КОНТРОЛЬ ЦІЛІСНОСТІ ФАЙЛІВ FIM SHA-256 -->
+    <section class="tab-panel" id="tab-fim">
+      <div class="page-head">
+        <div>
+          <h1>Криптографічний контроль цілісності системних файлів (FIM SHA-256 / HMAC)</h1>
+          <p>Виявлення несанкціонованої модифікації конфігурацій ОС, впровадження бекдорів та підміни дискреційних прав доступу</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" id="fimVerifyBtn">Перевірити цілісність (SHA-256)</button>
+          <button class="btn btn-danger" id="fimAttackBtn">Змоделювати атаку на конфігурації</button>
+          <button class="btn btn-outline" id="fimRestoreBtn">Відновити еталон</button>
+        </div>
+      </div>
+
+      <div class="fim-banner" id="fimAlertBanner">
+        <div>
+          <strong id="fimBannerTitle">Статус цілісності перевіряється...</strong>
+          <p id="fimBannerDesc">—</p>
+        </div>
+        <div class="fim-stats" id="fimBannerStats">—</div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Реєстр контрольованих конфігураційних файлів ОС та дайджестів SHA-256</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Файл конфігурації</th>
+                <th>Підсистема ОС</th>
+                <th>Статус</th>
+                <th>Права (Еталон / Поточні)</th>
+                <th>Еталонний та поточний геш SHA-256</th>
+                <th>Висновок криптографічної верифікації</th>
+              </tr>
+            </thead>
+            <tbody id="fimTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. АВТОРИЗАЦІЯ, КОРИСТУВАЧІ ТА ЖУРНАЛ ПОДІЙ -->
+    <section class="tab-panel" id="tab-auth">
+      <div class="page-head">
+        <div>
+          <h1>Керування доступом користувачів та Журнал подій ІБ</h1>
+          <p>Автентифікація за алгоритмом PBKDF2-HMAC-SHA256 (120 000 ітерацій + криптографічна сіль) та централізований аудит дій</p>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header">
+            <h2>Вхід у систему (Автентифікація)</h2>
+          </div>
+          <form id="loginForm" class="form-grid">
+            <div class="form-field full-span">
+              <label>Логін користувача</label>
+              <input type="text" id="loginUsername" value="auditor" placeholder="Наприклад: admin або auditor" required />
+            </div>
+            <div class="form-field full-span">
+              <label>Пароль (тестові: AdminOS#2026 / AuditOS#2026)</label>
+              <input type="password" id="loginPassword" value="AuditOS#2026" required />
+            </div>
+            <div class="form-field full-span">
+              <button type="submit" class="btn btn-primary full-width">Увійти в обліковий запис</button>
+            </div>
+          </form>
+          <div class="auth-feedback" id="loginFeedback"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Реєстрація нового аудитора / оператора</h2>
+          </div>
+          <form id="registerForm" class="form-grid">
+            <div class="form-field">
+              <label>Логін</label>
+              <input type="text" id="regUsername" placeholder="sec_specialist" required />
+            </div>
+            <div class="form-field">
+              <label>ПІБ фахівця</label>
+              <input type="text" id="regFullName" placeholder="Коваленко О.М." required />
+            </div>
+            <div class="form-field">
+              <label>Роль у системі (RBAC)</label>
+              <select id="regRole">
+                <option value="auditor">auditor (ІБ-аудитор, допуск 2)</option>
+                <option value="operator">operator (Оператор, допуск 1)</option>
+                <option value="admin">admin (Адміністратор ІБ, допуск 3)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Пароль (мін. 6 символів)</label>
+              <input type="password" id="regPassword" placeholder="Надійний пароль" required />
+            </div>
+            <div class="form-field full-span">
+              <button type="submit" class="btn btn-outline full-width">Створити захищений обліковий запис</button>
+            </div>
+          </form>
+          <div class="auth-feedback" id="registerFeedback"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Зареєстровані суб'єкти системи (Матриця ролей RBAC)</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Логін</th>
+                <th>ПІБ користувача</th>
+                <th>Роль RBAC</th>
+                <th>Рівень мандатного допуску</th>
+                <th>Дата реєстрації</th>
+              </tr>
+            </thead>
+            <tbody id="usersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Повний журнал реєстрації подій інформаційної безпеки</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Час події</th>
+                <th>Рівень</th>
+                <th>Модуль</th>
+                <th>Суб'єкт</th>
+                <th>Тип події</th>
+                <th>Опис події безпеки</th>
+              </tr>
+            </thead>
+            <tbody id="fullEventsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
